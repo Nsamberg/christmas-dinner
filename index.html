@@ -321,8 +321,31 @@ function show(which){
   $("tab-form").classList.toggle("on", which==="form"); $("tab-all").classList.toggle("on", which==="all");
   $("view-form").classList.toggle("hidden", which!=="form"); $("view-all").classList.toggle("hidden", which!=="all");
 }
-$("tab-form").onclick = () => show("form");
-$("tab-all").onclick = () => show("all");
+$("tab-form").onclick = () => { show("form"); refreshForm(); };
+$("tab-all").onclick = () => { show("all"); loadAll(); };
+
+// Unsaved-edit tracking, so a refresh never wipes changes someone is still making
+let dirty = false;
+["famName","people","sides"].forEach(id => ["input","change","click"].forEach(ev =>
+  $(id).addEventListener(ev, e => { if (ev !== "click" || e.target.closest("button")) dirty = true; }, true)));
+["addChild","addAdult"].forEach(id => $(id).addEventListener("click", () => { dirty = true; }, true));
+
+// Re-read the latest data from the sheet for the "Our choices" tab
+let refreshing = false;
+async function refreshForm(){
+  if (!API || refreshing) return;
+  refreshing = true;
+  try {
+    await loadFamilyNames();
+    if (currentId && !dirty) {
+      const id = currentId;
+      const r = await api({action:"get", id});
+      if (currentId === id && !dirty) { fam = cleanFamily(r.data||{}); renderForm(); dirty = false; }
+    }
+    if (currentId && dirty) $("pickHint").textContent = "You have changes that aren't saved yet – press Update our choices to save them.";
+  } catch(e) { if (e && e.error === "not_found") status("formStatus", failText(e), "err"); }
+  refreshing = false;
+}
 
 // ---------- SHARED LIST (db) ----------
 function normName(s){ return String(s||"").trim().toLowerCase().replace(/^the\s+/,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || "family"; }
@@ -357,11 +380,11 @@ async function loadFamilyNames(){
   } catch(e){ $("pickHint").textContent = "Couldn't load the list of families just now."; }
 }
 async function openFamily(id){
-  if (!id) { fam = blankFamily(); setCurrent(null); status("formStatus",""); renderForm(); return; }
+  if (!id) { fam = blankFamily(); setCurrent(null); status("formStatus",""); renderForm(); dirty = false; return; }
   $("famPick").disabled = true; $("pickHint").textContent = "Loading…";
   try {
     const r = await api({action:"get", id});
-    fam = cleanFamily(r.data||{}); setCurrent(id); renderForm();
+    fam = cleanFamily(r.data||{}); setCurrent(id); renderForm(); dirty = false;
     status("formStatus", `These are the choices saved for ${esc(fam.family)}. Change anything and press <b>Update our choices</b>.`);
   } catch(e){ status("formStatus", failText(e), "err"); updateButtons(); }
   $("famPick").disabled = false; $("pickHint").textContent = "Pick your family to see and change your choices – from any phone or computer.";
@@ -399,7 +422,7 @@ $("saveBtn").onclick = async () => {
   $("saveBtn").disabled = true; $("saveBtn").textContent = "Sending…";
   try {
     const r = await api(body);
-    setCurrent(r.id); loadFamilyNames();
+    setCurrent(r.id); dirty = false; loadFamilyNames(); $("pickHint").textContent = "Pick your family to see and change your choices – from any phone or computer.";
     status("formStatus", `Thank you! Choices for ${esc(clean.family)} have been sent ✓<br><span class="muted">Need to change something? Open this page on any phone, pick your family at the top, and update.</span>`, "ok");
     if (pin) loadAll();
   } catch(e){ status("formStatus", failText(e), "err"); }
@@ -468,7 +491,7 @@ $("famList").addEventListener("click", async e => {
   if (b.dataset.edit) {
     const f = allFamilies.find(x=>x.id===b.dataset.edit); if (!f) return;
     fam = JSON.parse(JSON.stringify({family:f.family, people:f.people, sides:f.sides||{}})); setCurrent(f.id);
-    renderForm(); show("form"); status("formStatus", `Editing ${esc(f.family)} – press Update when done.`); window.scrollTo(0,0);
+    renderForm(); dirty = false; show("form"); status("formStatus", `Editing ${esc(f.family)} – press Update when done.`); window.scrollTo(0,0);
   }
   if (b.dataset.rm) {
     if (b.dataset.sure) { try { await api({action:"delete", id:b.dataset.rm, pin}); toast("Removed"); loadAll(); loadFamilyNames(); } catch(err){ toast(failText(err)); } }
