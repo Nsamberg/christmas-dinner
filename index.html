@@ -142,7 +142,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div class="card">
         <h2>Order for the pub</h2>
         <div id="tally"></div>
-        <div class="row" style="margin-top:12px"><button class="btn primary" id="copyOrder">Copy order summary</button></div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" id="copyOrder">Copy order summary</button><button class="btn green" id="excelBtn">⬇ Excel recap</button></div>
       </div>
 
       <div class="card">
@@ -545,6 +545,106 @@ function orderText(){
   for (const f of allFamilies) for (const p of f.people) lines.push(`  ${p.name} (${f.family}): ${COURSES.map(([c])=>dishName(p,c)).join(" / ")}`);
   return lines.join("\n");
 }
+// ---------- Excel recap ----------
+const XLSX_URL = "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js";
+function loadXlsx(){
+  if (window.XLSX) return Promise.resolve();
+  return new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = XLSX_URL; sc.onload = res; sc.onerror = () => rej(new Error("load")); document.head.appendChild(sc); });
+}
+function buildRecap(){
+  const X = window.XLSX, A = "Arial";
+  const st = {
+    base:  {font:{name:A, sz:11}},
+    head:  {font:{name:A, sz:11, bold:true, color:{rgb:"FFFFFF"}}, fill:{fgColor:{rgb:"1F4A3A"}}, alignment:{vertical:"center"}},
+    title: {font:{name:A, sz:14, bold:true, color:{rgb:"1F4A3A"}}},
+    sect:  {font:{name:A, sz:12, bold:true, color:{rgb:"A3282C"}}},
+    bold:  {font:{name:A, sz:11, bold:true}},
+    money: {font:{name:A, sz:11}, numFmt:'"£"#,##0.00'},
+    moneyB:{font:{name:A, sz:11, bold:true}, numFmt:'"£"#,##0.00'},
+    note:  {font:{name:A, sz:9, italic:true, color:{rgb:"6A746F"}}}
+  };
+  const put = (ws, r, c, v, s, f) => { const cell = {v: v ?? "", t: typeof v === "number" ? "n" : "s", s: s || st.base}; if (f) cell.f = f; ws[X.utils.encode_cell({r, c})] = cell; };
+  const dishText = (p, c) => p[c] === "none" ? "None" : (DISH[p[c]]?.n || "");
+
+  // Sheet 1: one row per person
+  const people = [];
+  for (const f of [...allFamilies].sort((a,b)=>a.family.localeCompare(b.family)))
+    for (const p of f.people) people.push({f, p});
+  const o = {};
+  const heads = ["Family","Name","Adult / Child","Menu","Starter","Main","Pudding","Allergies / notes","Price (£)"];
+  heads.forEach((h,c) => put(o, 0, c, h, st.head));
+  people.forEach(({f,p}, i) => {
+    const r = i + 1;
+    [f.family, (p.name||"").trim(), p.kind==="child"?"Child":"Adult", MENUS[p.menu].label, dishText(p,"starter"), dishText(p,"main"), dishText(p,"pudding"), p.notes||""]
+      .forEach((v,c) => put(o, r, c, v));
+    put(o, r, 8, personTotal(p), st.money);
+  });
+  const last = people.length + 1;            // last data row (1-based)
+  const tr = people.length + 2;              // total row index (0-based)
+  put(o, tr, 0, "Total", st.bold);
+  put(o, tr, 8, people.reduce((s,{p})=>s+personTotal(p),0), st.moneyB, `SUM(I2:I${last})`);
+  put(o, tr+1, 0, `Adults on the set Festive Menu at ${gbp(ADULT_PRICE)}; children priced per dish. Sides and the 12.5% service charge are not included.`, st.note);
+  o["!ref"] = X.utils.encode_range({s:{r:0,c:0}, e:{r:tr+1, c:8}});
+  o["!cols"] = [{wch:18},{wch:16},{wch:13},{wch:24},{wch:46},{wch:62},{wch:50},{wch:24},{wch:11}];
+  o["!autofilter"] = {ref: `A1:I${last}`};
+
+  // Sheet 2: counts for the pub (formulas count from the Orders sheet)
+  const q = {}; let r = 0;
+  const rng = col => `Orders!$${col}$2:$${col}$${last}`;
+  put(q, r++, 0, "Christmas dinner – order for The Rose & Crown", st.title);
+  r++;
+  const nAd = people.filter(x=>x.p.kind!=="child").length, nCh = people.length - nAd;
+  put(q, r, 0, "Adults", st.bold); put(q, r++, 3, nAd, st.bold, `COUNTIF(${rng("C")},"Adult")`);
+  put(q, r, 0, "Children", st.bold); put(q, r++, 3, nCh, st.bold, `COUNTIF(${rng("C")},"Child")`);
+  r++;
+  ["Menu","Course","Dish","Count"].forEach((h,c) => put(q, r, c, h, st.head)); r++;
+  const colOf = {starter:"E", main:"F", pudding:"G"};
+  for (const mk of ["adult","festive"]) {
+    const m = MENUS[mk];
+    for (const [ck, cl] of COURSES) {
+      const opts = [...m.courses[ck].map(d => d.n), ...(ck !== "main" ? ["None"] : [])];
+      for (const name of opts) {
+        const n = people.filter(({p}) => p.menu===mk && dishText(p, ck)===name).length;
+        if (name === "None" && !n) continue;
+        put(q, r, 0, m.label); put(q, r, 1, cl); put(q, r, 2, name === "None" ? `No ${cl.toLowerCase()}` : name);
+        put(q, r, 3, n, n ? st.bold : st.base, `COUNTIFS(${rng("D")},"${m.label.replace(/"/g,'""')}",${rng(colOf[ck])},"${name.replace(/"/g,'""')}")`);
+        r++;
+      }
+    }
+  }
+  r++;
+  put(q, r++, 0, "For the table", st.sect);
+  ["Side","","","Count"].forEach((h,c) => put(q, r, c, h, st.head)); r++;
+  for (const sd of SIDES) {
+    const n = allFamilies.reduce((s,f)=>s+(f.sides?.[sd.id]||0),0);
+    put(q, r, 0, sd.n); put(q, r++, 3, n, n ? st.bold : st.base);
+  }
+  const notes = people.filter(({p}) => p.notes);
+  if (notes.length) {
+    r++; put(q, r++, 0, "Allergies / notes", st.sect);
+    for (const {f,p} of notes) put(q, r++, 0, `${(p.name||"").trim()} (${f.family}): ${p.notes}`);
+  }
+  q["!ref"] = X.utils.encode_range({s:{r:0,c:0}, e:{r:r, c:3}});
+  q["!cols"] = [{wch:26},{wch:10},{wch:70},{wch:8}];
+
+  const wb = X.utils.book_new();
+  X.utils.book_append_sheet(wb, o, "Orders");
+  X.utils.book_append_sheet(wb, q, "Pub order");
+  return wb;
+}
+$("excelBtn").onclick = async () => {
+  const b = $("excelBtn"); b.disabled = true; b.textContent = "Preparing…";
+  try {
+    await loadAll();
+    if (!allFamilies.length) { toast("No choices yet"); }
+    else {
+      await loadXlsx();
+      window.XLSX.writeFile(buildRecap(), `Christmas-dinner-recap-${new Date().toISOString().slice(0,10)}.xlsx`);
+      toast("Excel recap downloaded");
+    }
+  } catch(e) { toast("Couldn't create the Excel file – please try again"); }
+  b.disabled = false; b.textContent = "⬇ Excel recap";
+};
 $("copyOrder").onclick = async () => { try { await navigator.clipboard.writeText(orderText()); toast("Order copied"); } catch(e){ toast("Couldn't copy"); } };
 
 // ---------- BOOT ----------
