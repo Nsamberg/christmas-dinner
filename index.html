@@ -117,7 +117,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div id="sides"></div>
     </div>
     <div class="card">
-      <div class="total"><span>Children's food + sides</span><span id="famTotal">£0.00</span></div>
+      <div class="course" style="margin-top:0"><span>Your family's bill</span></div>
+      <table id="famBreakdown" style="margin-bottom:6px"></table>
+      <div class="total" style="font-size:17px"><span>Family total</span><span id="famTotal">£0.00</span></div>
       <button class="btn primary" id="saveBtn" style="width:100%">Send our choices</button>
       <div id="formStatus"></div>
       <button class="btn ghost small hidden" id="newFamBtn" style="margin-top:10px">Start a new family</button>
@@ -202,6 +204,7 @@ const MENUS = {
     }
   }
 };
+const ADULT_PRICE = 46;   // adult Festive Menu, per person
 const SIDES = [
   {id:"s_cabbage", n:"Braised red cabbage", t:"vg", p:6},
   {id:"s_cauli",   n:"Truffled cauliflower cheese", t:"v", p:7.5}
@@ -239,7 +242,7 @@ function renderForm(){
     if (p.kind === "child") {
       if (KID_MENUS.length > 1) h += `<div class="seg">${KID_MENUS.map(([k,m])=>`<button data-menu="${k}" data-i="${i}" class="${p.menu===k?"on":""}">${m.label}</button>`).join("")}</div>`;
     }
-    h += `<div class="muted" style="margin-bottom:4px">${p.kind==="child" ? "Children's Festive Menu" : "Festive Menu"}</div>`;
+    h += `<div class="muted" style="margin-bottom:4px">${p.kind==="child" ? "Children's Festive Menu – priced per dish" : "Festive Menu – " + gbp(ADULT_PRICE) + " per person"}</div>`;
     const m = MENUS[p.menu];
     for (const [ck, cl] of COURSES) {
       h += `<div class="course"><span>${cl}</span></div>`;
@@ -260,7 +263,8 @@ function renderForm(){
   updateSummary();
 }
 
-function personTotal(p){ if (p.kind!=="child") return 0; return ["starter","main","pudding"].reduce((s,c)=>s+(DISH[p[c]]?.p||0),0); }
+function familyTotal(f){ return f.people.reduce((s,p)=>s+personTotal(p),0) + sidesTotal(f); }
+function personTotal(p){ if (p.kind!=="child") return ADULT_PRICE; return ["starter","main","pudding"].reduce((s,c)=>s+(DISH[p[c]]?.p||0),0); }
 function sidesTotal(f){ return SIDES.reduce((s,x)=>s+(f.sides?.[x.id]||0)*x.p,0); }
 function sidesText(f){ return SIDES.filter(s=>f.sides?.[s.id]).map(s=>`${f.sides[s.id]} × ${s.n}`).join(", "); }
 function dishName(p, c){ if (p[c]==="none") return "none"; return DISH[p[c]]?.n || "not chosen"; }
@@ -280,7 +284,10 @@ function buildMessage(f){
 }
 
 function updateSummary(){
-  $("famTotal").textContent = gbp(fam.people.reduce((s,p)=>s+personTotal(p),0) + sidesTotal(fam));
+  const rows = fam.people.map((p,i) => `<tr><td>${esc(p.name || (p.kind==="child" ? "Child " : "Adult ") + (i+1))} <span class="tag">${p.kind==="child" ? "child" : "adult, set menu"}</span></td><td class="num">${gbp(personTotal(p))}</td></tr>`);
+  for (const sd of SIDES) { const q = fam.sides?.[sd.id]||0; if (q) rows.push(`<tr><td>${q} × ${esc(sd.n)}</td><td class="num">${gbp(q*sd.p)}</td></tr>`); }
+  $("famBreakdown").innerHTML = rows.join("");
+  $("famTotal").textContent = gbp(familyTotal(fam));
   saveDraft();
 }
 
@@ -453,11 +460,11 @@ function applyAccess(){
 
 function renderAll(){
   const fams = allFamilies;
-  let kids=0, adults=0; const counts = {}; let total = 0; const notes = []; const sideCounts = {};
+  let kids=0, adults=0; const counts = {}; let total = 0, kidsTotal = 0, sidesSum = 0; const notes = []; const sideCounts = {};
   for (const f of fams) {
-    total += sidesTotal(f); for (const s of SIDES) if (f.sides?.[s.id]) sideCounts[s.id] = (sideCounts[s.id]||0) + f.sides[s.id];
+    total += familyTotal(f); sidesSum += sidesTotal(f); for (const s of SIDES) if (f.sides?.[s.id]) sideCounts[s.id] = (sideCounts[s.id]||0) + f.sides[s.id];
     for (const p of f.people) {
-      if (p.kind==="child") { kids++; total += personTotal(p); } else adults++;
+      if (p.kind==="child") { kids++; kidsTotal += personTotal(p); } else adults++;
       for (const c of ["starter","main","pudding"]) if (DISH[p[c]]) counts[p[c]] = (counts[p[c]]||0)+1;
       if (p.notes) notes.push(`${p.name||"?"} (${f.family}): ${p.notes}`);
     }
@@ -475,11 +482,16 @@ function renderAll(){
   const sr = SIDES.filter(s=>sideCounts[s.id]).map(s=>`<tr><td>${esc(s.n)}</td><td class="num"><b>${sideCounts[s.id]}</b></td></tr>`).join("");
   if (sr) h += `<h3>For the table</h3><table>${sr}</table>`;
   if (notes.length) h += `<h3>Allergies / notes</h3>` + notes.map(l=>`<div class="pp">${esc(l)}</div>`).join("");
-  if (!h) h = `<p class="muted">No choices yet.</p>`; else h += `<p class="muted" style="margin-top:10px">Children's food + sides: <b>${gbp(total)}</b> (adult menu price not included)</p>`;
+  if (!h) h = `<p class="muted">No choices yet.</p>`;
+  else h += `<h3>Total bill</h3><table>
+    <tr><td>Adults: ${adults} × ${gbp(ADULT_PRICE)}</td><td class="num">${gbp(adults*ADULT_PRICE)}</td></tr>
+    <tr><td>Children (${kids})</td><td class="num">${gbp(kidsTotal)}</td></tr>
+    <tr><td>For the table</td><td class="num">${gbp(sidesSum)}</td></tr>
+    <tr><th>Total for everyone</th><th class="num">${gbp(total)}</th></tr></table>`;
   $("tally").innerHTML = h;
 
   const w = !!pin;
-  $("famList").innerHTML = fams.length ? fams.map(f => `<div class="fam"><div class="fam-h"><b>${esc(f.family||"(no name)")}</b>
+  $("famList").innerHTML = fams.length ? fams.map(f => `<div class="fam"><div class="fam-h"><b>${esc(f.family||"(no name)")} <span class="tag" style="font:600 13px Inter">${gbp(familyTotal(f))}</span></b>
      ${w?`<span class="row" style="flex:0 0 auto"><button class="btn ghost small" data-edit="${esc(f.id)}">Edit</button><button class="btn ghost small" data-rm="${esc(f.id)}">Remove</button></span>`:""}</div>
      ${f.people.map(p=>`<div class="pp"><b>${esc(p.name||"?")}</b> <span class="tag">${p.kind==="child"?"child, "+MENUS[p.menu].short+" menu":"adult"}</span> — ${COURSES.map(([c])=>esc(dishName(p,c))).join(" · ")}${p.notes?` <span class="tag">(${esc(p.notes)})</span>`:""}</div>`).join("")}
      ${sidesText(f)?`<div class="pp tag">For the table: ${esc(sidesText(f))}</div>`:""}</div>`).join("")
@@ -517,6 +529,8 @@ function orderText(){
   const nt = [];
   for (const f of allFamilies) for (const p of f.people) if (p.notes) nt.push(`  ${p.name} (${f.family}): ${p.notes}`);
   if (nt.length) lines.push("ALLERGIES / NOTES", ...nt, "");
+  { let a=0,kt=0,st=0,t=0; for (const f of allFamilies){ t+=familyTotal(f); st+=sidesTotal(f); for (const p of f.people){ if (p.kind==="child") kt+=personTotal(p); else a++; } }
+    lines.push("TOTAL", `  Adults: ${a} × ${gbp(ADULT_PRICE)} = ${gbp(a*ADULT_PRICE)}`, `  Children: ${gbp(kt)}`, `  For the table: ${gbp(st)}`, `  Total: ${gbp(t)}`, ""); }
   lines.push("BY PERSON");
   for (const f of allFamilies) for (const p of f.people) lines.push(`  ${p.name} (${f.family}): ${COURSES.map(([c])=>dishName(p,c)).join(" / ")}`);
   return lines.join("\n");
