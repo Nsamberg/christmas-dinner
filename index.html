@@ -402,13 +402,14 @@ async function openFamily(id){
   $("famPick").disabled = false; $("pickHint").textContent = "Pick your family to see and change your choices – from any phone or computer.";
 }
 $("famPick").addEventListener("change", e => openFamily(e.target.value));
-async function api(body){
+async function api(body, retried){
   if (!API) throw {error:"not_configured"};
   let r;
   if (body.summary && encodeURIComponent(JSON.stringify(body)).length > 6500) body = {...body, summary: "(see website for details)"};
   try { r = await fetch(API + (API.includes("?") ? "&" : "?") + "q=" + encodeURIComponent(JSON.stringify(body)) + "&t=" + Date.now(), {cache:"no-store"}); }
   catch(e){ throw {error:"network"}; }
   let j; try { j = await r.json(); } catch(e){ throw {error:"bad_response"}; }
+  if (!j.ok && j.error === "busy" && !retried) { await new Promise(r => setTimeout(r, 1500)); return api(body, true); }
   if (!j.ok) throw j;
   return j;
 }
@@ -418,6 +419,8 @@ function summaryText(f){
 }
 function failText(e){
   if (e && e.error==="not_configured") return "The website isn't connected to the sheet yet – please tell the organiser.";
+  if (e && e.error==="busy") return "The sheet is busy with someone else's update – please try again in a moment.";
+  if (e && e.error==="server") return "The sheet had a problem saving (" + String(e.message||"").slice(0,120) + "). Please try again.";
   if (e && e.error==="network") return "Couldn't reach the server. Check your connection and try again.";
   if (e && e.error==="not_found") { setCurrent(null); loadFamilyNames(); return "That family isn't on the list any more – please send your choices again as a new family."; }
   return "Something went wrong saving. Please try again.";
