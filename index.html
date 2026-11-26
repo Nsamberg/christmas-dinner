@@ -83,7 +83,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <h1>Christmas Dinner</h1>
   <p>Pick a starter, main and pudding for everyone in your family</p>
   <nav class="menus" aria-label="View the menus">
-    <a href="menus/festive-menu.jpg" target="_blank" rel="noopener">📜 Festive Menu</a>
+    <a href="https://drive.google.com/file/d/1ix7oheutPtEoMFLyScOiD0G-lT-dKLjv/view" target="_blank" rel="noopener">📜 Festive Menu</a>
     <a href="menus/childrens-festive-menu.pdf" target="_blank" rel="noopener">🎄 Children's Festive Menu</a>
   </nav>
 </header>
@@ -120,6 +120,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div class="course" style="margin-top:0"><span>Your family's bill</span></div>
       <table id="famBreakdown" style="margin-bottom:6px"></table>
       <div class="total" style="font-size:17px"><span>Family total</span><span id="famTotal">£0.00</span></div>
+      <div class="muted" style="margin:-6px 2px 12px">The pub adds a discretionary 12.5% service charge, which isn't included here.</div>
       <button class="btn primary" id="saveBtn" style="width:100%">Send our choices</button>
       <div id="formStatus"></div>
       <button class="btn ghost small hidden" id="newFamBtn" style="margin-top:10px">Start a new family</button>
@@ -207,7 +208,10 @@ const MENUS = {
 const ADULT_PRICE = 46;   // adult Festive Menu, per person
 const SIDES = [
   {id:"s_cabbage", n:"Braised red cabbage", t:"vg", p:6},
-  {id:"s_cauli",   n:"Truffled cauliflower cheese", t:"v", p:7.5}
+  {id:"s_cauli",   n:"Truffled cauliflower cheese", t:"v", p:7.5},
+  {id:"s_sprouts", n:"Sprouts & pancetta", p:6},
+  {id:"s_port",    n:"Nip of port & mince pie", t:"v", p:6.5},
+  {id:"s_pigs",    n:"Pigs in blankets, honey mustard", t:"gf", p:12}
 ];
 const KID_MENUS = Object.entries(MENUS).filter(([k,m])=>!m.adultOnly);
 const COURSES = [["starter","Starter"],["main","Main"],["pudding","Pudding"]];
@@ -257,7 +261,7 @@ function renderForm(){
   });
   $("sides").innerHTML = SIDES.map(s => {
     const q = fam.sides?.[s.id] || 0;
-    return `<div class="opt" style="align-items:center;cursor:default"><span class="n">${esc(s.n)} <span class="tag">(${s.t})</span> <span class="p">${gbp(s.p)}</span></span>
+    return `<div class="opt" style="align-items:center;cursor:default"><span class="n">${esc(s.n)} ${s.t?`<span class="tag">(${s.t})</span>`:""} <span class="p">${gbp(s.p)}</span></span>
       <button class="btn ghost small" data-side="${s.id}" data-d="-1" aria-label="Less">−</button><b style="min-width:18px;text-align:center">${q}</b><button class="btn ghost small" data-side="${s.id}" data-d="1" aria-label="More">＋</button></div>`;
   }).join("");
   updateSummary();
