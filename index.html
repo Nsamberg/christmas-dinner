@@ -205,6 +205,7 @@ const MENUS = {
     }
   }
 };
+const DEPOSIT = {by: "Samberger", amount: 290};   // deposit already paid for the whole group
 const ADULT_PRICE = 46;   // adult Festive Menu, per person
 const SIDES = [
   {id:"s_cabbage", n:"Braised red cabbage", t:"vg", p:6},
@@ -231,7 +232,7 @@ function saveDraft(){ try { localStorage.setItem("xmas-draft2", JSON.stringify(f
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const gbp = n => "£" + n.toFixed(2);
+const gbp = n => (n < 0 ? "−£" : "£") + Math.abs(n).toFixed(2);
 function toast(t){ const el=$("toast"); el.textContent=t; el.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>el.classList.remove("show"),1800); }
 
 // ---------- FORM RENDER ----------
@@ -491,11 +492,13 @@ function renderAll(){
     <tr><td>Adults: ${adults} × ${gbp(ADULT_PRICE)}</td><td class="num">${gbp(adults*ADULT_PRICE)}</td></tr>
     <tr><td>Children (${kids})</td><td class="num">${gbp(kidsTotal)}</td></tr>
     <tr><td>For the table</td><td class="num">${gbp(sidesSum)}</td></tr>
-    <tr><th>Total for everyone</th><th class="num">${gbp(total)}</th></tr></table>`;
+    <tr><th>Total for everyone</th><th class="num">${gbp(total)}</th></tr>
+    <tr><td>Deposit paid by the ${esc(DEPOSIT.by)} family</td><td class="num">−${gbp(DEPOSIT.amount)}</td></tr>
+    <tr><th>Still to pay</th><th class="num">${gbp(total - DEPOSIT.amount)}</th></tr></table>`;
   $("tally").innerHTML = h;
 
   const w = !!pin;
-  $("famList").innerHTML = fams.length ? fams.map(f => `<div class="fam"><div class="fam-h"><b>${esc(f.family||"(no name)")} <span class="tag" style="font:600 13px Inter">${gbp(familyTotal(f))}</span></b>
+  $("famList").innerHTML = fams.length ? fams.map(f => `<div class="fam"><div class="fam-h"><b>${esc(f.family||"(no name)")} <span class="tag" style="font:600 13px Inter">${gbp(familyTotal(f))}</span>${normName(f.family)===normName(DEPOSIT.by)?` <span class="tag" style="font:600 12px Inter;color:var(--green)">✓ paid ${gbp(DEPOSIT.amount)} group deposit</span>`:""}</b>
      ${w?`<span class="row" style="flex:0 0 auto"><button class="btn ghost small" data-edit="${esc(f.id)}">Edit</button><button class="btn ghost small" data-rm="${esc(f.id)}">Remove</button></span>`:""}</div>
      ${f.people.map(p=>`<div class="pp"><b>${esc(p.name||"?")}</b> <span class="tag">${p.kind==="child"?"child, "+MENUS[p.menu].short+" menu":"adult"}</span> — ${COURSES.map(([c])=>esc(dishName(p,c))).join(" · ")}${p.notes?` <span class="tag">(${esc(p.notes)})</span>`:""}</div>`).join("")}
      ${sidesText(f)?`<div class="pp tag">For the table: ${esc(sidesText(f))}</div>`:""}</div>`).join("")
@@ -534,7 +537,7 @@ function orderText(){
   for (const f of allFamilies) for (const p of f.people) if (p.notes) nt.push(`  ${p.name} (${f.family}): ${p.notes}`);
   if (nt.length) lines.push("ALLERGIES / NOTES", ...nt, "");
   { let a=0,kt=0,st=0,t=0; for (const f of allFamilies){ t+=familyTotal(f); st+=sidesTotal(f); for (const p of f.people){ if (p.kind==="child") kt+=personTotal(p); else a++; } }
-    lines.push("TOTAL", `  Adults: ${a} × ${gbp(ADULT_PRICE)} = ${gbp(a*ADULT_PRICE)}`, `  Children: ${gbp(kt)}`, `  For the table: ${gbp(st)}`, `  Total: ${gbp(t)}`, ""); }
+    lines.push("TOTAL", `  Adults: ${a} × ${gbp(ADULT_PRICE)} = ${gbp(a*ADULT_PRICE)}`, `  Children: ${gbp(kt)}`, `  For the table: ${gbp(st)}`, `  Total: ${gbp(t)}`, `  Deposit paid (${DEPOSIT.by} family): -${gbp(DEPOSIT.amount)}`, `  Still to pay: ${gbp(t - DEPOSIT.amount)}`, ""); }
   lines.push("BY PERSON");
   for (const f of allFamilies) for (const p of f.people) lines.push(`  ${p.name} (${f.family}): ${COURSES.map(([c])=>dishName(p,c)).join(" / ")}`);
   return lines.join("\n");
